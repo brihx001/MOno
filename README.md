@@ -2,7 +2,7 @@
 
 A single-hand clock for macOS 14 and later, written in native Swift.
 
-![MOno in the light, dark and custom themes, with the daylight arc and the moon phase](docs/screenshot.png)
+![The same time on the three dials: midnight on top, noon on top and 12 hours, with daylight, twilight and the moon phase](docs/screenshot.png)
 
 The dial covers 24 hours, with midnight at the top and noon at the bottom. The
 hand makes one turn per day; each tick is worth 15 minutes. Noon on top and a
