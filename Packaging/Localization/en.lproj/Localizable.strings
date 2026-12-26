@@ -67,3 +67,9 @@
 "menu.paste" = "Paste";
 "menu.selectAll" = "Select All";
 "about.source" = "Source code";
+"hand.sword" = "Sword";
+"hand.leaf" = "Leaf";
+"hand.drop" = "Drop";
+"hand.skeleton" = "Skeleton";
+"hand.triangle" = "Triangle";
+"hand.sector" = "Sector";

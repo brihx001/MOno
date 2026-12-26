@@ -67,3 +67,9 @@
 "menu.paste" = "Einsetzen";
 "menu.selectAll" = "Alles auswählen";
 "about.source" = "Quellcode";
+"hand.sword" = "Schwert";
+"hand.leaf" = "Blatt";
+"hand.drop" = "Tropfen";
+"hand.skeleton" = "Skelett";
+"hand.triangle" = "Dreieck";
+"hand.sector" = "Sektor";

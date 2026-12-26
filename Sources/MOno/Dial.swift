@@ -11,6 +11,7 @@ func dayFraction(of date: Date, in timeZone: TimeZone = .autoupdatingCurrent) ->
 
 enum HandShape: String, CaseIterable {
     case needle, baton, lozenge, arrow, ring, dot
+    case sword, leaf, drop, skeleton, triangle, sector
 }
 
 /// Sky elements to draw, already converted to dial positions.
@@ -37,6 +38,9 @@ struct DialStyle {
 /// Draws the 24-hour dial, midnight at the top. Numerals sit outside the ticks
 /// so the hand never covers them.
 enum Dial {
+    /// Hand length, relative to the dial radius.
+    private static let reach: CGFloat = 0.625
+
     static func draw(in rect: CGRect, context ctx: CGContext, fraction: Double, style: DialStyle,
                      sky: SkyDisplay = SkyDisplay()) {
         let center = CGPoint(x: rect.midX, y: rect.midY)
@@ -83,6 +87,16 @@ enum Dial {
             ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
         case .none:
             break
+        }
+
+        // Elapsed part of the day, below the moon so as not to alter its phase.
+        if style.handShape == .sector {
+            ctx.setFillColor(style.hand.withAlphaComponent(0.22).cgColor)
+            ctx.move(to: center)
+            ctx.addArc(center: center, radius: radius * reach, startAngle: .pi / 2,
+                       endAngle: .pi / 2 - fraction * 2 * .pi, clockwise: true)
+            ctx.closePath()
+            ctx.fillPath()
         }
 
         if let phase = sky.moonPhase {
@@ -136,8 +150,6 @@ enum Dial {
     /// Hand pointing up, in a coordinate system where the dial radius is 1.
     /// They all stop at `reach`, just short of the ticks.
     private static func drawHand(_ shape: HandShape, in ctx: CGContext) {
-        let reach: CGFloat = 0.625
-
         func polygon(_ points: [(CGFloat, CGFloat)]) {
             ctx.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) })
             ctx.closePath()
@@ -175,6 +187,38 @@ enum Dial {
             disc(0, 0.045)
         case .dot:
             disc(reach - 0.06, 0.05)
+        case .sword:
+            line(-0.13, 0.1, width: 0.022)
+            polygon([(-0.011, 0.08), (-0.042, reach - 0.15), (0, reach), (0.042, reach - 0.15), (0.011, 0.08)])
+            disc(0, 0.045)
+        case .leaf:
+            line(-0.13, 0.12, width: 0.018)
+            ctx.move(to: CGPoint(x: 0, y: 0.08))
+            ctx.addCurve(to: CGPoint(x: 0, y: reach), control1: CGPoint(x: -0.085, y: 0.26), control2: CGPoint(x: -0.03, y: 0.42))
+            ctx.addCurve(to: CGPoint(x: 0, y: 0.08), control1: CGPoint(x: 0.03, y: 0.42), control2: CGPoint(x: 0.085, y: 0.26))
+            ctx.fillPath()
+            disc(0, 0.04)
+        case .drop:
+            let y: CGFloat = 0.42, r: CGFloat = 0.055
+            line(-0.13, y, width: 0.018)
+            disc(y, r)
+            // Tangent to the disc, so that the drop has no visible corner.
+            let d = reach - y, tx = r * (1 - r * r / (d * d)).squareRoot(), ty = r * r / d
+            polygon([(-tx, y + ty), (0, reach), (tx, y + ty)])
+            disc(0, 0.04)
+        case .skeleton:
+            let w: CGFloat = 0.03
+            ctx.setLineWidth(0.012)
+            ctx.setLineJoin(.round)
+            ctx.addLines(between: [CGPoint(x: -w, y: 0.05), CGPoint(x: -w, y: reach - 0.08), CGPoint(x: 0, y: reach - 0.01),
+                                   CGPoint(x: w, y: reach - 0.08), CGPoint(x: w, y: 0.05)])
+            ctx.strokePath()
+            ctx.strokeEllipse(in: CGRect(x: -0.055, y: -0.055, width: 0.11, height: 0.11))
+        case .triangle:
+            polygon([(-0.055, reach - 0.11), (0, reach), (0.055, reach - 0.11)])
+        case .sector:
+            line(0, reach, width: 0.014)
+            disc(0, 0.03)
         }
     }
 }

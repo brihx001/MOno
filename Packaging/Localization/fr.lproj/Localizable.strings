@@ -67,3 +67,9 @@
 "menu.paste" = "Coller";
 "menu.selectAll" = "Tout sélectionner";
 "about.source" = "Code source";
+"hand.sword" = "Glaive";
+"hand.leaf" = "Feuille";
+"hand.drop" = "Goutte";
+"hand.skeleton" = "Squelette";
+"hand.triangle" = "Triangle";
+"hand.sector" = "Secteur";
