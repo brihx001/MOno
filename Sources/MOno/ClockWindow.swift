@@ -3,7 +3,11 @@ import AppKit
 final class ClockWindow: NSWindow {
     static let sizes: ClosedRange<CGFloat> = 120...800
 
-    init(view: ClockView) {
+    /// Whether the window has room for the Pomodoro block, below the dial.
+    private var showsBlock: Bool
+
+    init(view: NSView, showsBlock: Bool) {
+        self.showsBlock = showsBlock
         super.init(contentRect: NSRect(x: 0, y: 0, width: 240, height: 240),
                    styleMask: .borderless, backing: .buffered, defer: false)
         title = "MOno"
@@ -18,20 +22,38 @@ final class ClockWindow: NSWindow {
         if !setFrameUsingName("clock", force: true) || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
             center()
         }
+        // The saved height may come from the other state of the block.
+        setDiameter(frame.width, around: midpoint)
         setFrameAutosaveName("clock")
     }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    var midpoint: NSPoint { NSPoint(x: frame.midX, y: frame.midY) }
+    /// Center of the dial, which fills the width at the top of the window.
+    var midpoint: NSPoint { NSPoint(x: frame.midX, y: frame.maxY - frame.width / 2) }
+
+    /// Adds or removes the block. The dial stays in place, unless the block
+    /// would fall off the bottom of the screen.
+    func setShowsBlock(_ on: Bool) {
+        guard on != showsBlock else { return }
+        showsBlock = on
+        var center = midpoint
+        if on, let screen {
+            let extra = PomodoroView.extraHeight(under: frame.width)
+            let missing = screen.visibleFrame.minY - (frame.minY - extra)
+            center.y += min(max(missing, 0), extra)
+        }
+        setDiameter(frame.width, around: center)
+    }
 
     /// Resizes around `center`. During a gesture, callers pass the center it
     /// started from: the window origin is rounded, so reading the center back
     /// at each step would make the clock drift.
     func setDiameter(_ value: CGFloat, around center: NSPoint) {
         let d = min(max(value, Self.sizes.lowerBound), Self.sizes.upperBound).rounded()
-        setFrame(NSRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d), display: true)
+        let extra = showsBlock ? PomodoroView.extraHeight(under: d) : 0
+        setFrame(NSRect(x: center.x - d / 2, y: center.y - d / 2 - extra, width: d, height: d + extra), display: true)
         invalidateShadow()
     }
 

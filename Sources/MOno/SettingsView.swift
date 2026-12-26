@@ -1,5 +1,6 @@
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 /// About section: links, and information written into the bundle by build.sh.
 enum Build {
@@ -17,6 +18,8 @@ struct SettingsView: View {
     static let size = CGSize(width: 440, height: 760)
 
     @ObservedObject var settings: Settings
+    /// Not observed here: it changes every second, see PomodoroControls.
+    let pomodoro: Pomodoro
     @State private var tab = 0
     @State private var themeName = ""
     /// Owned by macOS, which can change it at any time: never stored.
@@ -28,7 +31,8 @@ struct SettingsView: View {
             TabView(selection: $tab) {
                 Form { appearance; themes }.formStyle(.grouped).tabItem { Text(L("settings.appearance")) }.tag(0)
                 Form { dial; sky }.formStyle(.grouped).tabItem { Text(L("settings.dial")) }.tag(1)
-                Form { general }.formStyle(.grouped).tabItem { Text(L("settings.general")) }.tag(2)
+                Form { pomodoroTab }.formStyle(.grouped).tabItem { Text(L("pomodoro")) }.tag(2)
+                Form { general }.formStyle(.grouped).tabItem { Text(L("settings.general")) }.tag(3)
             }
             .padding(.top, 8)
             Form { about }.formStyle(.grouped).scrollDisabled(true).frame(height: 215)
@@ -154,6 +158,52 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: Pomodoro
+
+    @ViewBuilder private var pomodoroTab: some View {
+        Section {
+            Toggle(L("pomodoro.show"), isOn: $settings.showPomodoro)
+            if settings.showPomodoro {
+                PomodoroControls(pomodoro: pomodoro)
+                if settings.clickThrough { caption(L("pomodoro.clickThroughHelp")) }
+            }
+        }
+        if settings.showPomodoro {
+            Section(L("pomodoro.durations")) {
+                number("pomodoro.focus", $settings.pomodoroFocus, in: Settings.pomodoroMinutes, unit: "min")
+                number("pomodoro.shortBreak", $settings.pomodoroShortBreak, in: Settings.pomodoroMinutes, unit: "min")
+                number("pomodoro.longBreak", $settings.pomodoroLongBreak, in: Settings.pomodoroMinutes, unit: "min")
+                number("pomodoro.sessions", $settings.pomodoroSessions, in: Settings.pomodoroSessionRange)
+            }
+            Section(L("pomodoro.end")) {
+                Toggle(L("pomodoro.autoBreak"), isOn: $settings.pomodoroAutoBreak)
+                Toggle(L("pomodoro.autoFocus"), isOn: $settings.pomodoroAutoFocus)
+                Picker(L("pomodoro.sound"), selection: $settings.pomodoroSound) {
+                    Text(L("pomodoro.noSound")).tag("")
+                    Divider()
+                    ForEach(PomodoroAlerts.sounds, id: \.self) { Text($0).tag($0) }
+                }
+                .onChange(of: settings.pomodoroSound) { _, sound in PomodoroAlerts.play(sound) }
+                NotificationToggle(settings: settings)
+            }
+        }
+    }
+
+    private func number(_ key: String, _ value: Binding<Int>, in range: ClosedRange<Int>, unit: String = " ") -> some View {
+        let clamped = Binding(get: { value.wrappedValue },
+                              set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) })
+        return LabeledContent(L(key)) {
+            HStack(spacing: 6) {
+                TextField(L(key), value: clamped, format: .number)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 44)
+                Text(unit).foregroundStyle(.secondary).frame(width: 26, alignment: .leading)
+                Stepper(L(key), value: clamped, in: range).labelsHidden()
+            }
+        }
+    }
+
     // MARK: General
 
     private var general: some View {
@@ -231,4 +281,52 @@ struct SettingsView: View {
     }
 
     private func swiftUIColor(_ hex: String) -> Color { Color(nsColor: NSColor(hex: hex) ?? .gray) }
+}
+
+/// Same controls as the block, for when the clock lets clicks through.
+private struct PomodoroControls: View {
+    @ObservedObject var pomodoro: Pomodoro
+
+    var body: some View {
+        LabeledContent(pomodoro.title) { Text(pomodoro.time).monospacedDigit() }
+        HStack {
+            Spacer()
+            Button(L(pomodoro.isRunning ? "pomodoro.pause" : "pomodoro.start")) { pomodoro.toggle() }
+            Button(L("pomodoro.skip")) { pomodoro.skip() }
+            Button(L("pomodoro.reset")) { pomodoro.reset() }.disabled(pomodoro.isPristine)
+        }
+    }
+}
+
+/// Asks for the authorization when turned on, and tells when macOS refuses it.
+private struct NotificationToggle: View {
+    @ObservedObject var settings: Settings
+    @State private var denied = false
+    private static let systemSettings = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
+
+    var body: some View {
+        Toggle(L("pomodoro.notify"), isOn: Binding(get: { settings.pomodoroNotify }, set: { on in
+            settings.pomodoroNotify = on
+            guard on else { return }
+            Task { @MainActor in
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+                await check()
+            }
+        }))
+        .task { await check() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await check() }
+        }
+        if settings.pomodoroNotify && denied {
+            HStack {
+                Text(L("settings.loginApproval")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(L("settings.loginOpen")) { NSWorkspace.shared.open(Self.systemSettings) }
+            }
+        }
+    }
+
+    @MainActor private func check() async {
+        denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
 }

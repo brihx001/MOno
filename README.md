@@ -14,6 +14,8 @@ classic 12-hour dial (10-minute ticks) are also available.
 - Settings: font, theme, background transparency, dial, hand style and color, sun
   and moon, window, open at login, language.
 - Saved themes: keep your looks, and exchange them as JSON files.
+- Pomodoro (optional): a block below the clock with start, pause and skip. Durations,
+  sessions before the long break, automatic start, sound and notification are in the settings.
 - Click-through: the clock ignores the mouse. Open MOno again to get the settings back.
 - Sun: the orange arc runs from sunrise to sunset, fading through twilight. On the
   12-hour dial it shows the next twelve hours. The place is the reference city

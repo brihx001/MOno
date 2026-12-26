@@ -46,11 +46,29 @@ final class Settings: ObservableObject {
     @Published var savedThemes: [SavedTheme] {
         didSet { defaults.set(try? JSONEncoder().encode(savedThemes), forKey: "savedThemes") }
     }
+    @Published var showPomodoro: Bool { didSet { defaults.set(showPomodoro, forKey: "showPomodoro") } }
+    /// Durations in minutes.
+    @Published var pomodoroFocus: Int { didSet { defaults.set(pomodoroFocus, forKey: "pomodoroFocus") } }
+    @Published var pomodoroShortBreak: Int { didSet { defaults.set(pomodoroShortBreak, forKey: "pomodoroShortBreak") } }
+    @Published var pomodoroLongBreak: Int { didSet { defaults.set(pomodoroLongBreak, forKey: "pomodoroLongBreak") } }
+    /// Focus sessions before a long break.
+    @Published var pomodoroSessions: Int { didSet { defaults.set(pomodoroSessions, forKey: "pomodoroSessions") } }
+    @Published var pomodoroAutoBreak: Bool { didSet { defaults.set(pomodoroAutoBreak, forKey: "pomodoroAutoBreak") } }
+    @Published var pomodoroAutoFocus: Bool { didSet { defaults.set(pomodoroAutoFocus, forKey: "pomodoroAutoFocus") } }
+    /// Name of a system sound; empty for none.
+    @Published var pomodoroSound: String { didSet { defaults.set(pomodoroSound, forKey: "pomodoroSound") } }
+    @Published var pomodoroNotify: Bool { didSet { defaults.set(pomodoroNotify, forKey: "pomodoroNotify") } }
     @Published var showInDock: Bool { didSet { defaults.set(showInDock, forKey: "showInDock") } }
 
     @Published var language: Language { didSet { Localization.select(language) } }
 
+    static let pomodoroMinutes = 1...180
+    static let pomodoroSessionRange = 1...12
+
     init() {
+        func integer(_ key: String, _ fallback: Int, in range: ClosedRange<Int>) -> Int {
+            min(max(UserDefaults.standard.object(forKey: key) as? Int ?? fallback, range.lowerBound), range.upperBound)
+        }
         language = Localization.selected
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .auto
         windowMode = WindowMode(rawValue: defaults.string(forKey: "windowMode") ?? "") ?? .floating
@@ -67,6 +85,15 @@ final class Settings: ObservableObject {
         coordinates = defaults.string(forKey: "coordinates") ?? ""
         clickThrough = defaults.bool(forKey: "clickThrough")
         savedThemes = defaults.data(forKey: "savedThemes").flatMap { try? JSONDecoder().decode([SavedTheme].self, from: $0) } ?? []
+        showPomodoro = defaults.bool(forKey: "showPomodoro")
+        pomodoroFocus = integer("pomodoroFocus", 25, in: Self.pomodoroMinutes)
+        pomodoroShortBreak = integer("pomodoroShortBreak", 5, in: Self.pomodoroMinutes)
+        pomodoroLongBreak = integer("pomodoroLongBreak", 15, in: Self.pomodoroMinutes)
+        pomodoroSessions = integer("pomodoroSessions", 4, in: Self.pomodoroSessionRange)
+        pomodoroAutoBreak = defaults.object(forKey: "pomodoroAutoBreak") as? Bool ?? true
+        pomodoroAutoFocus = defaults.bool(forKey: "pomodoroAutoFocus")
+        pomodoroSound = defaults.string(forKey: "pomodoroSound") ?? "Glass"
+        pomodoroNotify = defaults.bool(forKey: "pomodoroNotify")
         showInDock = defaults.object(forKey: "showInDock") as? Bool ?? true
     }
 

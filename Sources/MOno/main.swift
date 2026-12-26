@@ -1,10 +1,15 @@
 import AppKit
 import Combine
 import SwiftUI
+import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Settings()
+    private lazy var pomodoro = Pomodoro(settings: settings)
     private lazy var view = ClockView(settings: settings)
+    private lazy var block = PomodoroView(settings: settings, pomodoro: pomodoro)
+    private lazy var container = ClockContainer(clock: view, block: block)
+    private let alerts = PomodoroAlerts()
     private lazy var window = makeWindow()
     private var settingsWindow: NSWindow?
     private var timer: Timer?
@@ -17,6 +22,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = mainMenu()
         view.makeMenu = { [unowned self] in contextMenu() }
+        block.makeMenu = view.makeMenu
+        UNUserNotificationCenter.current().delegate = alerts
+
+        pomodoro.objectWillChange.sink { [unowned self] in block.refresh() }.store(in: &subscriptions)
+        pomodoro.onFinish = { [unowned self] finished in
+            PomodoroAlerts.play(settings.pomodoroSound)
+            if settings.pomodoroNotify {
+                PomodoroAlerts.notify(finished: finished, next: pomodoro.phase, minutes: pomodoro.minutes(of: pomodoro.phase))
+            }
+        }
+        settings.$showPomodoro.dropFirst().removeDuplicates().receive(on: DispatchQueue.main).sink { [unowned self] in
+            // A hidden timer must not ring.
+            if !$0 { pomodoro.reset() }
+            window.setShowsBlock($0)
+        }.store(in: &subscriptions)
 
         settings.$windowMode.dropFirst().sink { [unowned self] in window.apply($0) }.store(in: &subscriptions)
         settings.$clickThrough.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
@@ -36,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // The shadow would show through a translucent background.
                 window.hasShadow = settings.transparency == 0
                 view.refresh()
+                block.refresh()
             }.store(in: &subscriptions)
 
         // The hand moves 0.25 degree per minute: every 10 s is enough.
@@ -48,7 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .sink { [unowned self] _ in view.refresh() }.store(in: &subscriptions)
         }
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
-            .sink { [unowned self] _ in view.refresh() }.store(in: &subscriptions)
+            .sink { [unowned self] _ in
+                view.refresh()
+                pomodoro.tick()
+            }.store(in: &subscriptions)
 
         view.refresh()
         window.makeKeyAndOrderFront(nil)
@@ -63,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makeWindow() -> ClockWindow {
-        let window = ClockWindow(view: view)
+        let window = ClockWindow(view: container, showsBlock: settings.showPomodoro)
         window.apply(settings.windowMode)
         window.hasShadow = settings.transparency == 0
         // Only ever set to true, see setClickThrough.
@@ -89,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         if settingsWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings, pomodoro: pomodoro)))
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             // The size is only known after the SwiftUI layout.
@@ -135,6 +159,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             submenu(L("size"), [(L("size.small"), 160), (L("size.medium"), 240), (L("size.large"), 360)].map { (name, size) in
                 item(name, #selector(pickSize), value: CGFloat(size), on: window.frame.width == CGFloat(size))
             }),
+            submenu(L("pomodoro"), [item(L("pomodoro.show"), #selector(showPomodoro), on: settings.showPomodoro)]
+                + (settings.showPomodoro ? [
+                    .separator(),
+                    item(L(pomodoro.isRunning ? "pomodoro.pause" : "pomodoro.start"), #selector(togglePomodoro)),
+                    item(L("pomodoro.skip"), #selector(skipPomodoro)),
+                    item(L("pomodoro.reset"), #selector(resetPomodoro)),
+                ] : [])),
             .separator(),
             item(L("menu.settings"), #selector(openSettings), key: ","),
             NSMenuItem(title: L("menu.quit"), action: #selector(NSApplication.terminate), keyEquivalent: "q"),
@@ -165,6 +196,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func pickTheme(_ sender: NSMenuItem) { settings.theme = sender.representedObject as! Theme }
     @objc private func pickSavedTheme(_ sender: NSMenuItem) { settings.apply(sender.representedObject as! SavedTheme) }
     @objc private func pickMode(_ sender: NSMenuItem) { settings.windowMode = sender.representedObject as! WindowMode }
+    @objc private func showPomodoro() { settings.showPomodoro.toggle() }
+    @objc private func togglePomodoro() { pomodoro.toggle() }
+    @objc private func skipPomodoro() { pomodoro.skip() }
+    @objc private func resetPomodoro() { pomodoro.reset() }
     @objc private func pickSize(_ sender: NSMenuItem) { window.setDiameter(sender.representedObject as! CGFloat, around: window.midpoint) }
 }
 
