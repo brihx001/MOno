@@ -21,6 +21,26 @@ French, English, German, Spanish and Italian. The app follows the system languag
 a language: create a `Packaging/Localization/xx.lproj` folder, add its code to
 `CFBundleLocalizations` (Info.plist) and a case to `Language`.
 
-## Build
+## Installation
 
-Run `./build.sh release`, then open `MOno.app`.
+Download the zip from the [latest release](https://github.com/brihx001/MOno/releases/latest),
+unzip it and move `MOno.app` to `/Applications`.
+
+The app is ad-hoc signed, not notarized by Apple, so macOS quarantines the download. Remove the quarantine before the first launch:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/MOno.app
+```
+
+## Building
+
+macOS 14 or later, Swift 6.
+
+```bash
+./build.sh release
+open MOno.app
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
