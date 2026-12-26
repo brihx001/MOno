@@ -5,7 +5,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Settings()
     private lazy var view = ClockView(settings: settings)
-    private lazy var window = ClockWindow(view: view)
+    private lazy var window = makeWindow()
     private var settingsWindow: NSWindow?
     private var timer: Timer?
     private var subscriptions: Set<AnyCancellable> = []
@@ -18,7 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = mainMenu()
         view.makeMenu = { [unowned self] in contextMenu() }
 
-        settings.$windowMode.removeDuplicates().sink { [unowned self] in window.apply($0) }.store(in: &subscriptions)
+        settings.$windowMode.dropFirst().sink { [unowned self] in window.apply($0) }.store(in: &subscriptions)
+        settings.$clickThrough.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [unowned self] in setClickThrough($0) }.store(in: &subscriptions)
         settings.$showInDock.removeDuplicates().dropFirst().sink { [unowned self] in
             NSApp.setActivationPolicy($0 ? .regular : .accessory)
             // Changing the policy deactivates the app: keep the settings in front.
@@ -48,7 +50,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .sink { [unowned self] _ in view.refresh() }.store(in: &subscriptions)
 
-        window.hasShadow = settings.transparency == 0
         view.refresh()
         window.makeKeyAndOrderFront(nil)
     }
@@ -61,13 +62,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private func makeWindow() -> ClockWindow {
+        let window = ClockWindow(view: view)
+        window.apply(settings.windowMode)
+        window.hasShadow = settings.transparency == 0
+        // Only ever set to true, see setClickThrough.
+        if settings.clickThrough { window.ignoresMouseEvents = true }
+        return window
+    }
+
+    /// Once `ignoresMouseEvents` has been assigned, even to false, macOS no
+    /// longer lets clicks through transparent pixels, and the corners around the
+    /// dial would block them. Turning the option off thus needs a new window.
+    private func setClickThrough(_ on: Bool) {
+        if on {
+            window.ignoresMouseEvents = true
+            return
+        }
+        let old = window
+        old.setFrameAutosaveName("")
+        old.contentView = nil
+        old.orderOut(nil)
+        window = makeWindow()
+        window.orderFront(nil)
+    }
+
     @objc private func openSettings() {
         if settingsWindow == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings)))
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             // The size is only known after the SwiftUI layout.
-            w.setContentSize(NSSize(width: 400, height: SettingsView.height))
+            w.setContentSize(SettingsView.size)
             w.center()
             settingsWindow = w
         }
@@ -100,6 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.items = [
             submenu(L("theme"), Theme.allCases.map {
                 item($0.label, #selector(pickTheme), value: $0, on: $0 == settings.theme)
+            } + (settings.savedThemes.isEmpty ? [] : [.separator()]) + settings.savedThemes.map {
+                item($0.name, #selector(pickSavedTheme), value: $0)
             }),
             submenu(L("window"), WindowMode.allCases.map {
                 item($0.label, #selector(pickMode), value: $0, on: $0 == settings.windowMode)
@@ -135,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func pickTheme(_ sender: NSMenuItem) { settings.theme = sender.representedObject as! Theme }
+    @objc private func pickSavedTheme(_ sender: NSMenuItem) { settings.apply(sender.representedObject as! SavedTheme) }
     @objc private func pickMode(_ sender: NSMenuItem) { settings.windowMode = sender.representedObject as! WindowMode }
     @objc private func pickSize(_ sender: NSMenuItem) { window.setDiameter(sender.representedObject as! CGFloat, around: window.midpoint) }
 }

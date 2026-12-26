@@ -52,15 +52,25 @@ struct Place: Equatable {
 private func sind(_ d: Double) -> Double { sin(d * .pi / 180) }
 private func cosd(_ d: Double) -> Double { cos(d * .pi / 180) }
 
-enum Sun {
+/// Apparent path of the sun for one civil day (sunrise equation, accurate to a
+/// minute or two).
+struct Sun {
     enum Day: Equatable {
         case normal(rise: Date, set: Date)
         case alwaysUp, alwaysDown
     }
 
-    /// Sunrise and sunset for the civil day containing `date` (sunrise equation,
-    /// upper limb and refraction included, accurate to a minute or two).
-    static func day(of date: Date, at place: Place, in timeZone: TimeZone) -> Day {
+    /// Altitude of the center when the upper limb touches the horizon,
+    /// refraction included.
+    static let horizon = -0.833
+
+    private let transit: Date
+    private let latitude: Double
+    private let sinDecl: Double
+    private var cosDecl: Double { (1 - sinDecl * sinDecl).squareRoot() }
+
+    /// Civil day containing `date`.
+    init(on date: Date, at place: Place, in timeZone: TimeZone) {
         var local = Calendar(identifier: .gregorian)
         local.timeZone = timeZone
         var utc = Calendar(identifier: .gregorian)
@@ -74,15 +84,69 @@ enum Sun {
         let m = 357.5291 + 0.98560028 * mean
         let center = 1.9148 * sind(m) + 0.02 * sind(2 * m) + 0.0003 * sind(3 * m)
         let lambda = m + center + 180 + 102.9372
-        let transit = mean + 0.0053 * sind(m) - 0.0069 * sind(2 * lambda)
-        let sinDecl = sind(lambda) * sind(23.44)
-        let cosDecl = (1 - sinDecl * sinDecl).squareRoot()
-        let cosHour = (sind(-0.833) - sind(place.latitude) * sinDecl) / (cosd(place.latitude) * cosDecl)
+        let days = mean + 0.0053 * sind(m) - 0.0069 * sind(2 * lambda)
+        transit = Date(timeIntervalSince1970: j2000 + days * 86_400)
+        latitude = place.latitude
+        sinDecl = sind(lambda) * sind(23.44)
+    }
+
+    var day: Day {
+        let cosHour = (sind(Self.horizon) - sind(latitude) * sinDecl) / (cosd(latitude) * cosDecl)
         if cosHour < -1 { return .alwaysUp }
         if cosHour > 1 { return .alwaysDown }
-        let half = acos(cosHour) / (2 * .pi)
-        func at(_ days: Double) -> Date { Date(timeIntervalSince1970: j2000 + days * 86_400) }
-        return .normal(rise: at(transit - half), set: at(transit + half))
+        let half = acos(cosHour) / (2 * .pi) * 86_400
+        return .normal(rise: transit - half, set: transit + half)
+    }
+
+    /// Altitude of the sun's center, in degrees.
+    func altitude(at date: Date) -> Double {
+        let hour = date.timeIntervalSince(transit) / 86_400 * 360
+        let sine = sind(latitude) * sinDecl + cosd(latitude) * cosDecl * cosd(hour)
+        return asin(min(max(sine, -1), 1)) * 180 / .pi
+    }
+}
+
+extension SkyDisplay {
+    /// Fills in daylight and twilight. A 24-hour dial shows the whole civil day.
+    /// On the 12-hour dial each position stands for two moments, so only the
+    /// next twelve hours are drawn.
+    mutating func addSun(at now: Date, place: Place, timeZone: TimeZone, layout: DialLayout, twilight showsTwilight: Bool) {
+        func position(_ date: Date) -> Double { layout.position(dayFraction(of: date, in: timeZone)) }
+        func turns(_ from: Date, _ to: Date) -> Double { to.timeIntervalSince(from) / 86_400 * layout.speed }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let today = Sun(on: now, at: place, in: timeZone)
+        let start = layout == .twelve ? now : calendar.startOfDay(for: now)
+        let end = start + 86_400 / layout.speed
+
+        switch today.day {
+        case .alwaysUp:
+            daylight = [Arc(start: 0, length: 1)]
+        case .alwaysDown:
+            break
+        case let .normal(rise, set) where layout != .twelve:
+            daylight = [Arc(start: position(rise), length: turns(rise, set), marksStart: true, marksEnd: true)]
+        case .normal:
+            for offset in -1...1 {
+                let other = Sun(on: now + Double(offset) * 86_400, at: place, in: timeZone)
+                guard case let .normal(rise, set) = other.day else { continue }
+                let from = max(rise, start), to = min(set, end)
+                guard from < to else { continue }
+                daylight.append(Arc(start: position(from), length: turns(from, to), marksStart: from == rise, marksEnd: to == set))
+            }
+        }
+
+        guard showsTwilight else { return }
+        // Down to 12 degrees below the horizon (end of nautical twilight), in
+        // steps of 5 minutes.
+        let step = 300.0
+        for t in stride(from: start, to: end, by: step) {
+            let depth = (Sun.horizon - today.altitude(at: t + step / 2)) / (12 + Sun.horizon)
+            if depth > 0, depth < 1 {
+                twilight.append(Glow(start: position(t), length: turns(t, t + step), strength: 1 - depth))
+            }
+        }
     }
 }
 

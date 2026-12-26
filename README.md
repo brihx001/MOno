@@ -5,14 +5,18 @@ A single-hand clock for macOS 14 and later, written in native Swift.
 ![MOno in the light, dark and custom themes, with the daylight arc and the moon phase](docs/screenshot.png)
 
 The dial covers 24 hours, with midnight at the top and noon at the bottom. The
-hand makes one turn per day; each tick is worth 15 minutes.
+hand makes one turn per day; each tick is worth 15 minutes. Noon on top and a
+classic 12-hour dial (10-minute ticks) are also available.
 
 - Drag the clock to move it, pull its rim (or pinch) to resize it.
 - Right-click: theme, window, size, settings, quit.
 - Hover: exact time.
-- Settings: font, theme, background transparency, hand style and color, sun and
-  moon, window, language.
-- Sun: the orange arc runs from sunrise to sunset. The place is the reference city
+- Settings: font, theme, background transparency, dial, hand style and color, sun
+  and moon, window, open at login, language.
+- Saved themes: keep your looks, and exchange them as JSON files.
+- Click-through: the clock ignores the mouse. Open MOno again to get the settings back.
+- Sun: the orange arc runs from sunrise to sunset, fading through twilight. On the
+  12-hour dial it shows the next twelve hours. The place is the reference city
   of the time zone, or coordinates you enter ("48.11, -1.68"). Computed locally.
 - Moon: current phase, below the 0.
 

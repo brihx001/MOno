@@ -14,13 +14,39 @@ enum HandShape: String, CaseIterable {
     case sword, leaf, drop, skeleton, triangle, sector
 }
 
-/// Sky elements to draw, already converted to dial positions.
-struct SkyDisplay {
-    enum Daylight {
-        case arc(rise: Double, set: Double)
-        case allDay, none
+enum DialLayout: String, CaseIterable {
+    case midnightTop, noonTop, twelve
+
+    /// Turns per day.
+    var speed: Double { self == .twelve ? 2 : 1 }
+
+    /// Position on the dial for a fraction of the day, in turns from the top.
+    func position(_ dayFraction: Double) -> Double {
+        switch self {
+        case .midnightTop: dayFraction
+        case .noonTop: (dayFraction + 0.5).truncatingRemainder(dividingBy: 1)
+        case .twelve: (dayFraction * 2).truncatingRemainder(dividingBy: 1)
+        }
     }
-    var daylight: Daylight = .none
+}
+
+/// Sky elements to draw, already converted to dial positions (in turns).
+struct SkyDisplay {
+    struct Arc {
+        var start: Double
+        var length: Double
+        /// Whether each end is an actual sunrise or sunset, marked by a dot.
+        var marksStart = false
+        var marksEnd = false
+    }
+    struct Glow {
+        var start: Double
+        var length: Double
+        /// From 0 (night) to 1 (sun on the horizon).
+        var strength: Double
+    }
+    var daylight: [Arc] = []
+    var twilight: [Glow] = []
     /// Phase from 0 to 1; nil hides the moon.
     var moonPhase: Double?
     /// In the southern hemisphere the moon waxes from the left.
@@ -35,13 +61,14 @@ struct DialStyle {
     var font: (CGFloat) -> NSFont
 }
 
-/// Draws the 24-hour dial, midnight at the top. Numerals sit outside the ticks
+/// Draws the 24-hour or 12-hour dial. Numerals sit outside the ticks
 /// so the hand never covers them.
 enum Dial {
     /// Hand length, relative to the dial radius.
     private static let reach: CGFloat = 0.625
 
     static func draw(in rect: CGRect, context ctx: CGContext, fraction: Double, style: DialStyle,
+                     layout: DialLayout = .midnightTop,
                      sky: SkyDisplay = SkyDisplay()) {
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let radius = min(rect.width, rect.height) / 2
@@ -55,47 +82,59 @@ enum Dial {
         ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
                                    width: radius * 2, height: radius * 2))
 
-        // One tick per quarter hour.
+        // One tick per quarter hour, or per 10 minutes on the 12-hour dial.
+        let ticks = layout == .twelve ? 72 : 96, perHour = layout == .twelve ? 6 : 4
         ctx.setLineCap(.round)
-        for i in 0..<96 {
-            let hour = i % 4 == 0, half = i % 2 == 0
+        for i in 0..<ticks {
+            let hour = i % perHour == 0, half = i % (perHour / 2) == 0
             let inner: CGFloat = hour ? 0.635 : (half ? 0.67 : 0.685)
             let alpha: CGFloat = hour ? 0.9 : (half ? 0.5 : 0.3)
             ctx.setStrokeColor(style.text.withAlphaComponent(alpha).cgColor)
             ctx.setLineWidth(max(0.5, radius * (hour ? 0.013 : 0.008)))
-            ctx.move(to: point(Double(i) / 96, inner))
-            ctx.addLine(to: point(Double(i) / 96, 0.71))
+            ctx.move(to: point(Double(i) / Double(ticks), inner))
+            ctx.addLine(to: point(Double(i) / Double(ticks), 0.71))
             ctx.strokePath()
         }
 
-        // Daylight arc, between the ticks and the numerals.
+        // Twilight then daylight, between the ticks and the numerals.
+        let skyRadius = radius * 0.742
+        func arc(_ start: Double, _ length: Double) {
+            let path = CGMutablePath()
+            path.addRelativeArc(center: center, radius: skyRadius, startAngle: .pi / 2 - start * 2 * .pi, delta: -length * 2 * .pi)
+            ctx.addPath(path)
+            ctx.strokePath()
+        }
+        ctx.setLineWidth(max(1, radius * 0.014))
+        ctx.setLineCap(.butt)
+        for glow in sky.twilight {
+            // From the sun's orange to a fading blue.
+            let k = glow.strength
+            ctx.setStrokeColor(CGColor(srgbRed: 0.36 + 0.60 * k, green: 0.42 + 0.23 * k, blue: 0.85 - 0.71 * k, alpha: 0.1 + 0.9 * k))
+            arc(glow.start, glow.length)
+        }
         let sun = CGColor(srgbRed: 0.96, green: 0.65, blue: 0.14, alpha: 1)
         ctx.setStrokeColor(sun)
         ctx.setFillColor(sun)
-        ctx.setLineWidth(max(1, radius * 0.014))
-        switch sky.daylight {
-        case let .arc(rise, set):
-            ctx.addArc(center: center, radius: radius * 0.742, startAngle: .pi / 2 - rise * 2 * .pi,
-                       endAngle: .pi / 2 - set * 2 * .pi, clockwise: true)
-            ctx.strokePath()
-            for end in [rise, set] {
-                let p = point(end, 0.742), r = radius * 0.02
+        for day in sky.daylight {
+            arc(day.start, day.length)
+            for (marked, position) in [(day.marksStart, day.start), (day.marksEnd, day.start + day.length)] where marked {
+                let p = point(position, 0.742), r = radius * 0.02
                 ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
             }
-        case .allDay:
-            let r = radius * 0.742
-            ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
-        case .none:
-            break
         }
 
-        // Elapsed part of the day, below the moon so as not to alter its phase.
+        // Elapsed part of the day, or half-day on the 12-hour dial. Below the
+        // moon so as not to alter its phase.
+        let hand = layout.position(fraction)
         if style.handShape == .sector {
+            let origin = layout.position(0)
+            let elapsed = layout == .twelve ? hand : fraction
             ctx.setFillColor(style.hand.withAlphaComponent(0.22).cgColor)
-            ctx.move(to: center)
-            ctx.addArc(center: center, radius: radius * reach, startAngle: .pi / 2,
-                       endAngle: .pi / 2 - fraction * 2 * .pi, clockwise: true)
-            ctx.closePath()
+            let path = CGMutablePath()
+            path.move(to: center)
+            path.addRelativeArc(center: center, radius: radius * reach, startAngle: .pi / 2 - origin * 2 * .pi, delta: -elapsed * 2 * .pi)
+            path.closeSubpath()
+            ctx.addPath(path)
             ctx.fillPath()
         }
 
@@ -103,16 +142,20 @@ enum Dial {
             drawMoon(phase: phase, southern: sky.southern, center: point(0, 0.37), radius: radius * 0.11, in: ctx)
         }
 
-        // Even hours, optically centered on the digit height.
+        // Even hours (all twelve on the 12-hour dial), optically centered on the
+        // digit height.
         let font = style.font(radius * 0.135)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: style.text,
         ]
-        for hour in stride(from: 0, to: 24, by: 2) {
+        let numerals = layout == .twelve
+            ? (1...12).map { ($0, Double($0) / 12) }
+            : stride(from: 0, to: 24, by: 2).map { ($0, layout.position(Double($0) / 24)) }
+        for (hour, position) in numerals {
             let line = CTLineCreateWithAttributedString(
                 NSAttributedString(string: "\(hour)", attributes: attributes))
             let width = CTLineGetTypographicBounds(line, nil, nil, nil)
-            let p = point(Double(hour) / 24, 0.845)
+            let p = point(position, 0.845)
             ctx.textMatrix = .identity
             ctx.textPosition = CGPoint(x: p.x - width / 2, y: p.y - font.capHeight / 2)
             CTLineDraw(line, ctx)
@@ -120,7 +163,7 @@ enum Dial {
 
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
-        ctx.rotate(by: -fraction * 2 * .pi)
+        ctx.rotate(by: -hand * 2 * .pi)
         ctx.scaleBy(x: radius, y: radius)
         ctx.setFillColor(style.hand.cgColor)
         ctx.setStrokeColor(style.hand.cgColor)

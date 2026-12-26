@@ -33,13 +33,19 @@ final class Settings: ObservableObject {
     @Published var customText: NSColor { didSet { defaults.set(customText.hex, forKey: "customText") } }
     /// 0 = opaque background, 1 = invisible background.
     @Published var transparency: Double { didSet { defaults.set(transparency, forKey: "transparency") } }
+    @Published var dialLayout: DialLayout { didSet { defaults.set(dialLayout.rawValue, forKey: "dialLayout") } }
     @Published var handShape: HandShape { didSet { defaults.set(handShape.rawValue, forKey: "handShape") } }
     /// nil: the color defined by the theme.
     @Published var handColor: NSColor? { didSet { defaults.set(handColor?.hex, forKey: "handColor") } }
     @Published var showSun: Bool { didSet { defaults.set(showSun, forKey: "showSun") } }
+    @Published var showTwilight: Bool { didSet { defaults.set(showTwilight, forKey: "showTwilight") } }
     @Published var showMoon: Bool { didSet { defaults.set(showMoon, forKey: "showMoon") } }
     /// Coordinates typed by the user; empty: reference city of the time zone.
     @Published var coordinates: String { didSet { defaults.set(coordinates, forKey: "coordinates") } }
+    @Published var clickThrough: Bool { didSet { defaults.set(clickThrough, forKey: "clickThrough") } }
+    @Published var savedThemes: [SavedTheme] {
+        didSet { defaults.set(try? JSONEncoder().encode(savedThemes), forKey: "savedThemes") }
+    }
     @Published var showInDock: Bool { didSet { defaults.set(showInDock, forKey: "showInDock") } }
 
     @Published var language: Language { didSet { Localization.select(language) } }
@@ -52,11 +58,15 @@ final class Settings: ObservableObject {
         customBackground = NSColor(hex: defaults.string(forKey: "customBackground")) ?? NSColor(hex: "1F3A4D")!
         customText = NSColor(hex: defaults.string(forKey: "customText")) ?? NSColor(hex: "F4E9D8")!
         transparency = min(max(defaults.double(forKey: "transparency"), 0), 1)
+        dialLayout = DialLayout(rawValue: defaults.string(forKey: "dialLayout") ?? "") ?? .midnightTop
         handShape = HandShape(rawValue: defaults.string(forKey: "handShape") ?? "") ?? .needle
         handColor = NSColor(hex: defaults.string(forKey: "handColor"))
         showSun = defaults.bool(forKey: "showSun")
+        showTwilight = defaults.object(forKey: "showTwilight") as? Bool ?? true
         showMoon = defaults.bool(forKey: "showMoon")
         coordinates = defaults.string(forKey: "coordinates") ?? ""
+        clickThrough = defaults.bool(forKey: "clickThrough")
+        savedThemes = defaults.data(forKey: "savedThemes").flatMap { try? JSONDecoder().decode([SavedTheme].self, from: $0) } ?? []
         showInDock = defaults.object(forKey: "showInDock") as? Bool ?? true
     }
 
@@ -84,18 +94,11 @@ final class Settings: ObservableObject {
             : Place(coordinates, germanEast: Localization.isGerman)
     }
 
-    /// nil when the sun is hidden or the place unknown.
-    private func sunDay(at date: Date) -> Sun.Day? {
-        guard showSun, let place else { return nil }
-        return Sun.day(of: date, at: place, in: .autoupdatingCurrent)
-    }
-
     func sky(at date: Date) -> SkyDisplay {
         var sky = SkyDisplay()
-        switch sunDay(at: date) {
-        case let .normal(rise, set): sky.daylight = .arc(rise: dayFraction(of: rise), set: dayFraction(of: set))
-        case .alwaysUp: sky.daylight = .allDay
-        case .alwaysDown, nil: sky.daylight = .none
+        let place = place
+        if showSun, let place {
+            sky.addSun(at: date, place: place, timeZone: .autoupdatingCurrent, layout: dialLayout, twilight: showTwilight)
         }
         if showMoon { sky.moonPhase = Moon.phase(at: date) }
         sky.southern = (place?.latitude ?? 0) < 0
@@ -106,7 +109,8 @@ final class Settings: ObservableObject {
     func summary(at date: Date) -> String {
         func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
         var lines = [time(date)]
-        switch sunDay(at: date) {
+        let day = showSun ? place.map { Sun(on: date, at: $0, in: .autoupdatingCurrent).day } : nil
+        switch day {
         case let .normal(rise, set):
             // + 30 s: formatting truncates, and we want the nearest minute.
             lines.append("\(L("sun.rise")) \(time(rise + 30)), \(L("sun.set")) \(time(set + 30))")
@@ -133,10 +137,14 @@ final class Settings: ObservableObject {
         }
         // Never quite zero: macOS lets clicks through invisible pixels, and
         // the clock could no longer be grabbed.
-        let background = colors.0.withAlphaComponent(max(1 - transparency, 0.05))
+        let background = colors.0.withAlphaComponent(max(1 - transparency, clickThrough ? 0 : 0.05))
         return DialStyle(background: background, text: colors.1, hand: handColor ?? colors.2,
                          handShape: handShape, font: font(size:))
     }
+}
+
+extension DialLayout {
+    var label: String { L("layout.\(rawValue)") }
 }
 
 extension HandShape {
@@ -145,7 +153,7 @@ extension HandShape {
 
 extension NSColor {
     convenience init?(hex: String?) {
-        guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
+        guard let hex, hex.count == 6, hex.allSatisfy(\.isHexDigit), let v = UInt32(hex, radix: 16) else { return nil }
         self.init(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255,
                   blue: CGFloat(v & 255) / 255, alpha: 1)
     }

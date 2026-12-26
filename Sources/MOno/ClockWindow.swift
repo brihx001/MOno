@@ -72,7 +72,7 @@ final class ClockView: NSView {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let now = Date()
         Dial.draw(in: bounds, context: ctx, fraction: dayFraction(of: now),
-                  style: settings.dialStyle(systemIsDark: dark), sky: settings.sky(at: now))
+                  style: settings.dialStyle(systemIsDark: dark), layout: settings.dialLayout, sky: settings.sky(at: now))
     }
 
     func refresh() {
