@@ -1,0 +1,142 @@
+import AppKit
+import Combine
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let settings = Settings()
+    private lazy var view = ClockView(settings: settings)
+    private lazy var window = ClockWindow(view: view)
+    private var settingsWindow: NSWindow?
+    private var timer: Timer?
+    private var subscriptions: Set<AnyCancellable> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = mainMenu()
+        view.makeMenu = { [unowned self] in contextMenu() }
+
+        settings.$windowMode.removeDuplicates().sink { [unowned self] in window.apply($0) }.store(in: &subscriptions)
+        settings.$showInDock.removeDuplicates().dropFirst().sink { [unowned self] in
+            NSApp.setActivationPolicy($0 ? .regular : .accessory)
+            // Changing the policy deactivates the app: keep the settings in front.
+            DispatchQueue.main.async { if self.settingsWindow?.isVisible == true { self.openSettings() } }
+        }.store(in: &subscriptions)
+        settings.$language.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [unowned self] _ in
+            NSApp.mainMenu = mainMenu()
+            settingsWindow?.title = L("settings.title")
+        }.store(in: &subscriptions)
+        // objectWillChange fires before the change: redraw on the next turn.
+        settings.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [unowned self] in
+                // The shadow would show through a translucent background.
+                window.hasShadow = settings.transparency == 0
+                view.refresh()
+            }.store(in: &subscriptions)
+
+        // The hand moves 0.25 degree per minute: every 10 s is enough.
+        let timer = Timer(timeInterval: 10, repeats: true) { [unowned self] _ in view.refresh() }
+        timer.tolerance = 2
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
+                .sink { [unowned self] _ in view.refresh() }.store(in: &subscriptions)
+        }
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .sink { [unowned self] _ in view.refresh() }.store(in: &subscriptions)
+
+        window.hasShadow = settings.transparency == 0
+        view.refresh()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Relaunching the app opens the settings: the only way in when the clock
+    /// is hidden and the Dock icon is turned off.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        window.orderFront(nil)
+        openSettings()
+        return false
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(settings: settings)))
+            w.styleMask = [.titled, .closable]
+            w.isReleasedWhenClosed = false
+            // The size is only known after the SwiftUI layout.
+            w.setContentSize(NSSize(width: 400, height: SettingsView.height))
+            w.center()
+            settingsWindow = w
+        }
+        settingsWindow?.title = L("settings.title")
+        // Stay reachable above the floating clock.
+        settingsWindow?.level = .floating
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Menus
+
+    private func item(_ title: String, _ action: Selector, key: String = "", value: Any? = nil, on: Bool = false) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.target = self
+        i.representedObject = value
+        i.state = on ? .on : .off
+        return i
+    }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        parent.submenu = NSMenu(title: title)
+        parent.submenu?.items = items
+        return parent
+    }
+
+    private func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.items = [
+            submenu(L("theme"), Theme.allCases.map {
+                item($0.label, #selector(pickTheme), value: $0, on: $0 == settings.theme)
+            }),
+            submenu(L("window"), WindowMode.allCases.map {
+                item($0.label, #selector(pickMode), value: $0, on: $0 == settings.windowMode)
+            }),
+            submenu(L("size"), [(L("size.small"), 160), (L("size.medium"), 240), (L("size.large"), 360)].map { (name, size) in
+                item(name, #selector(pickSize), value: CGFloat(size), on: window.frame.width == CGFloat(size))
+            }),
+            .separator(),
+            item(L("menu.settings"), #selector(openSettings), key: ","),
+            NSMenuItem(title: L("menu.quit"), action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+        ]
+        return menu
+    }
+
+    private func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        main.addItem(submenu("MOno", [
+            NSMenuItem(title: L("menu.about"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""),
+            .separator(),
+            item(L("menu.settings"), #selector(openSettings), key: ","),
+            .separator(),
+            NSMenuItem(title: L("menu.hide"), action: #selector(NSApplication.hide), keyEquivalent: "h"),
+            NSMenuItem(title: L("menu.quit"), action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+        ]))
+        // Without this menu, editing shortcuts do not reach text fields.
+        main.addItem(submenu(L("menu.edit"), [
+            NSMenuItem(title: L("menu.cut"), action: #selector(NSText.cut), keyEquivalent: "x"),
+            NSMenuItem(title: L("menu.copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: L("menu.paste"), action: #selector(NSText.paste), keyEquivalent: "v"),
+            NSMenuItem(title: L("menu.selectAll"), action: #selector(NSText.selectAll), keyEquivalent: "a"),
+        ]))
+        return main
+    }
+
+    @objc private func pickTheme(_ sender: NSMenuItem) { settings.theme = sender.representedObject as! Theme }
+    @objc private func pickMode(_ sender: NSMenuItem) { settings.windowMode = sender.representedObject as! WindowMode }
+    @objc private func pickSize(_ sender: NSMenuItem) { window.setDiameter(sender.representedObject as! CGFloat) }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(UserDefaults.standard.object(forKey: "showInDock") as? Bool ?? true ? .regular : .accessory)
+app.run()

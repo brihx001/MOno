@@ -1,0 +1,158 @@
+import AppKit
+
+enum Theme: String, CaseIterable {
+    case auto, light, dark, custom
+    var label: String {
+        switch self {
+        case .auto: L("theme.auto")
+        case .light: L("theme.light")
+        case .dark: L("theme.dark")
+        case .custom: L("theme.custom")
+        }
+    }
+}
+
+enum WindowMode: String, CaseIterable {
+    case floating, normal, desktop
+    var label: String {
+        switch self {
+        case .floating: L("window.floating")
+        case .normal: L("window.normal")
+        case .desktop: L("window.desktop")
+        }
+    }
+}
+
+final class Settings: ObservableObject {
+    private let defaults = UserDefaults.standard
+
+    @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    @Published var windowMode: WindowMode { didSet { defaults.set(windowMode.rawValue, forKey: "windowMode") } }
+    @Published var fontName: String { didSet { defaults.set(fontName, forKey: "fontName") } }
+    @Published var customBackground: NSColor { didSet { defaults.set(customBackground.hex, forKey: "customBackground") } }
+    @Published var customText: NSColor { didSet { defaults.set(customText.hex, forKey: "customText") } }
+    /// 0 = opaque background, 1 = invisible background.
+    @Published var transparency: Double { didSet { defaults.set(transparency, forKey: "transparency") } }
+    @Published var handShape: HandShape { didSet { defaults.set(handShape.rawValue, forKey: "handShape") } }
+    /// nil: the color defined by the theme.
+    @Published var handColor: NSColor? { didSet { defaults.set(handColor?.hex, forKey: "handColor") } }
+    @Published var showSun: Bool { didSet { defaults.set(showSun, forKey: "showSun") } }
+    @Published var showMoon: Bool { didSet { defaults.set(showMoon, forKey: "showMoon") } }
+    /// Coordinates typed by the user; empty: reference city of the time zone.
+    @Published var coordinates: String { didSet { defaults.set(coordinates, forKey: "coordinates") } }
+    @Published var showInDock: Bool { didSet { defaults.set(showInDock, forKey: "showInDock") } }
+
+    @Published var language: Language { didSet { Localization.select(language) } }
+
+    init() {
+        language = Localization.selected
+        theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .auto
+        windowMode = WindowMode(rawValue: defaults.string(forKey: "windowMode") ?? "") ?? .floating
+        fontName = defaults.string(forKey: "fontName") ?? Settings.systemFonts[0].id
+        customBackground = NSColor(hex: defaults.string(forKey: "customBackground")) ?? NSColor(hex: "1F3A4D")!
+        customText = NSColor(hex: defaults.string(forKey: "customText")) ?? NSColor(hex: "F4E9D8")!
+        transparency = min(max(defaults.double(forKey: "transparency"), 0), 1)
+        handShape = HandShape(rawValue: defaults.string(forKey: "handShape") ?? "") ?? .needle
+        handColor = NSColor(hex: defaults.string(forKey: "handColor"))
+        showSun = defaults.bool(forKey: "showSun")
+        showMoon = defaults.bool(forKey: "showMoon")
+        coordinates = defaults.string(forKey: "coordinates") ?? ""
+        showInDock = defaults.object(forKey: "showInDock") as? Bool ?? true
+    }
+
+    /// System font variants, missing from the list of families.
+    static let systemFonts: [(id: String, labelKey: String, design: NSFontDescriptor.SystemDesign)] = [
+        ("@default", "font.default", .default),
+        ("@rounded", "font.rounded", .rounded),
+        ("@serif", "font.serif", .serif),
+        ("@mono", "font.mono", .monospaced),
+    ]
+
+    func font(size: CGFloat) -> NSFont {
+        let system = NSFont.systemFont(ofSize: size, weight: .medium)
+        if let variant = Settings.systemFonts.first(where: { $0.id == fontName }) {
+            guard let d = system.fontDescriptor.withDesign(variant.design) else { return system }
+            return NSFont(descriptor: d, size: size) ?? system
+        }
+        // Font uninstalled since the last launch: fall back to the system font.
+        return NSFontManager.shared.font(withFamily: fontName, traits: [], weight: 5, size: size) ?? system
+    }
+
+    var usesTimeZonePlace: Bool { coordinates.allSatisfy(\.isWhitespace) }
+
+    /// nil if the input is unreadable or the time zone has no known city.
+    var place: Place? {
+        usesTimeZonePlace ? .reference(for: .autoupdatingCurrent)
+            : Place(coordinates, germanEast: Localization.isGerman)
+    }
+
+    func sky(at date: Date) -> SkyDisplay {
+        var sky = SkyDisplay()
+        let place = place
+        if showSun, let place {
+            switch Sun.day(of: date, at: place, in: .autoupdatingCurrent) {
+            case let .normal(rise, set): sky.daylight = .arc(rise: dayFraction(of: rise), set: dayFraction(of: set))
+            case .alwaysUp: sky.daylight = .allDay
+            case .alwaysDown: sky.daylight = .none
+            }
+        }
+        if showMoon { sky.moonPhase = Moon.phase(at: date) }
+        sky.southern = (place?.latitude ?? 0) < 0
+        return sky
+    }
+
+    /// Tooltip text: the time, then the displayed sky elements.
+    func summary(at date: Date) -> String {
+        func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+        var lines = [time(date)]
+        if showSun, let place {
+            switch Sun.day(of: date, at: place, in: .autoupdatingCurrent) {
+            case let .normal(rise, set):
+                // + 30 s: formatting truncates, and we want the nearest minute.
+                lines.append("\(L("sun.rise")) \(time(rise + 30)), \(L("sun.set")) \(time(set + 30))")
+            case .alwaysUp: lines.append(L("sun.alwaysUp"))
+            case .alwaysDown: lines.append(L("sun.alwaysDown"))
+            }
+        }
+        if showMoon {
+            let phase = Moon.phase(at: date)
+            let lit = Moon.illumination(phase).formatted(.percent.precision(.fractionLength(0)))
+            lines.append("\(L("moon.\(Moon.nameIndex(phase))")) (\(lit))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func dialStyle(systemIsDark: Bool) -> DialStyle {
+        let light = (NSColor(hex: "FAFAF8")!, NSColor(hex: "1C1C1E")!, NSColor(hex: "E5482D")!)
+        let dark = (NSColor(hex: "1C1C1E")!, NSColor(hex: "F2F2F0")!, NSColor(hex: "FF6A4D")!)
+        let colors = switch theme {
+        case .auto: systemIsDark ? dark : light
+        case .light: light
+        case .dark: dark
+        case .custom: (customBackground, customText, customText)
+        }
+        // Never quite zero: macOS lets clicks through invisible pixels, and
+        // the clock could no longer be grabbed.
+        let background = colors.0.withAlphaComponent(max(1 - transparency, 0.05))
+        return DialStyle(background: background, text: colors.1, hand: handColor ?? colors.2,
+                         handShape: handShape, font: font(size:))
+    }
+}
+
+extension HandShape {
+    var label: String { L("hand.\(rawValue)") }
+}
+
+extension NSColor {
+    convenience init?(hex: String?) {
+        guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
+        self.init(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255,
+                  blue: CGFloat(v & 255) / 255, alpha: 1)
+    }
+
+    var hex: String {
+        guard let c = usingColorSpace(.sRGB) else { return "000000" }
+        func byte(_ x: CGFloat) -> Int { Int((min(max(x, 0), 1) * 255).rounded()) }
+        return String(format: "%02X%02X%02X", byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent))
+    }
+}
