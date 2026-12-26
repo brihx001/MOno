@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var timer: Timer?
     private var subscriptions: Set<AnyCancellable> = []
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(settings.showInDock ? .regular : .accessory)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = mainMenu()
         view.makeMenu = { [unowned self] in contextMenu() }
@@ -132,11 +136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func pickTheme(_ sender: NSMenuItem) { settings.theme = sender.representedObject as! Theme }
     @objc private func pickMode(_ sender: NSMenuItem) { settings.windowMode = sender.representedObject as! WindowMode }
-    @objc private func pickSize(_ sender: NSMenuItem) { window.setDiameter(sender.representedObject as! CGFloat) }
+    @objc private func pickSize(_ sender: NSMenuItem) { window.setDiameter(sender.representedObject as! CGFloat, around: window.midpoint) }
 }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(UserDefaults.standard.object(forKey: "showInDock") as? Bool ?? true ? .regular : .accessory)
 app.run()

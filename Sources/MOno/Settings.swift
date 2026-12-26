@@ -78,23 +78,24 @@ final class Settings: ObservableObject {
         return NSFontManager.shared.font(withFamily: fontName, traits: [], weight: 5, size: size) ?? system
     }
 
-    var usesTimeZonePlace: Bool { coordinates.allSatisfy(\.isWhitespace) }
-
     /// nil if the input is unreadable or the time zone has no known city.
     var place: Place? {
-        usesTimeZonePlace ? .reference(for: .autoupdatingCurrent)
+        coordinates.allSatisfy(\.isWhitespace) ? .reference(for: .autoupdatingCurrent)
             : Place(coordinates, germanEast: Localization.isGerman)
+    }
+
+    /// nil when the sun is hidden or the place unknown.
+    private func sunDay(at date: Date) -> Sun.Day? {
+        guard showSun, let place else { return nil }
+        return Sun.day(of: date, at: place, in: .autoupdatingCurrent)
     }
 
     func sky(at date: Date) -> SkyDisplay {
         var sky = SkyDisplay()
-        let place = place
-        if showSun, let place {
-            switch Sun.day(of: date, at: place, in: .autoupdatingCurrent) {
-            case let .normal(rise, set): sky.daylight = .arc(rise: dayFraction(of: rise), set: dayFraction(of: set))
-            case .alwaysUp: sky.daylight = .allDay
-            case .alwaysDown: sky.daylight = .none
-            }
+        switch sunDay(at: date) {
+        case let .normal(rise, set): sky.daylight = .arc(rise: dayFraction(of: rise), set: dayFraction(of: set))
+        case .alwaysUp: sky.daylight = .allDay
+        case .alwaysDown, nil: sky.daylight = .none
         }
         if showMoon { sky.moonPhase = Moon.phase(at: date) }
         sky.southern = (place?.latitude ?? 0) < 0
@@ -105,14 +106,13 @@ final class Settings: ObservableObject {
     func summary(at date: Date) -> String {
         func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
         var lines = [time(date)]
-        if showSun, let place {
-            switch Sun.day(of: date, at: place, in: .autoupdatingCurrent) {
-            case let .normal(rise, set):
-                // + 30 s: formatting truncates, and we want the nearest minute.
-                lines.append("\(L("sun.rise")) \(time(rise + 30)), \(L("sun.set")) \(time(set + 30))")
-            case .alwaysUp: lines.append(L("sun.alwaysUp"))
-            case .alwaysDown: lines.append(L("sun.alwaysDown"))
-            }
+        switch sunDay(at: date) {
+        case let .normal(rise, set):
+            // + 30 s: formatting truncates, and we want the nearest minute.
+            lines.append("\(L("sun.rise")) \(time(rise + 30)), \(L("sun.set")) \(time(set + 30))")
+        case .alwaysUp: lines.append(L("sun.alwaysUp"))
+        case .alwaysDown: lines.append(L("sun.alwaysDown"))
+        case nil: break
         }
         if showMoon {
             let phase = Moon.phase(at: date)

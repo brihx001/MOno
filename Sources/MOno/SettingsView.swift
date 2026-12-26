@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// Information written into the bundle by build.sh.
+/// About section: links, and information written into the bundle by build.sh.
 enum Build {
+    static let authorURL = URL(string: "https://github.com/brihx001")!
+    static let projectURL = URL(string: "https://github.com/brihx001/MOno")!
+
     static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
     static var date: String {
         guard let raw = Bundle.main.infoDictionary?["MOnoBuildDate"] as? String,
@@ -12,7 +15,7 @@ enum Build {
 
 struct SettingsView: View {
     /// Tall enough to show everything without scrolling, if the screen allows.
-    static var height: CGFloat { min(940, (NSScreen.main?.visibleFrame.height ?? 800) - 40) }
+    static var height: CGFloat { min(980, (NSScreen.main?.visibleFrame.height ?? 800) - 40) }
 
     @ObservedObject var settings: Settings
     private let families = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }
@@ -41,7 +44,7 @@ struct SettingsView: View {
                             .monospacedDigit()
                             .frame(width: 44, alignment: .trailing)
                     }
-                    .frame(width: 180)
+                    .frame(width: 160)
                 }
             }
             Section(L("settings.hand")) {
@@ -78,9 +81,10 @@ struct SettingsView: View {
                 }
             }
             Section(L("about")) {
-                LabeledContent(L("about.author"), value: "brihx")
+                LabeledContent(L("about.author")) { Link("brihx", destination: Build.authorURL) }
                 LabeledContent(L("about.version"), value: Build.version)
                 LabeledContent(L("about.date"), value: Build.date)
+                LabeledContent(L("about.source")) { Link("GitHub", destination: Build.projectURL) }
             }
         }
         .formStyle(.grouped)

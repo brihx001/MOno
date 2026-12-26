@@ -66,3 +66,4 @@
 "menu.copy" = "Kopieren";
 "menu.paste" = "Einsetzen";
 "menu.selectAll" = "Alles auswählen";
+"about.source" = "Quellcode";

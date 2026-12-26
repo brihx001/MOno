@@ -11,6 +11,8 @@ final class ClockWindow: NSWindow {
         backgroundColor = .clear
         hasShadow = true
         isReleasedWhenClosed = false
+        // A widget is rarely the active app.
+        allowsToolTipsWhenApplicationIsInactive = true
         contentView = view
         // force: without it, the saved size of a non-resizable window is ignored.
         if !setFrameUsingName("clock", force: true) || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
@@ -22,10 +24,14 @@ final class ClockWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    /// Resizes around the center, without moving the clock.
-    func setDiameter(_ value: CGFloat) {
+    var midpoint: NSPoint { NSPoint(x: frame.midX, y: frame.midY) }
+
+    /// Resizes around `center`. During a gesture, callers pass the center it
+    /// started from: the window origin is rounded, so reading the center back
+    /// at each step would make the clock drift.
+    func setDiameter(_ value: CGFloat, around center: NSPoint) {
         let d = min(max(value, Self.sizes.lowerBound), Self.sizes.upperBound).rounded()
-        setFrame(NSRect(x: frame.midX - d / 2, y: frame.midY - d / 2, width: d, height: d), display: true)
+        setFrame(NSRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d), display: true)
         invalidateShadow()
     }
 
@@ -47,12 +53,16 @@ final class ClockWindow: NSWindow {
 final class ClockView: NSView {
     private let settings: Settings
     var makeMenu: (() -> NSMenu)?
+    /// Pinch in progress: unrounded diameter, so that slow gestures add up.
+    private var pinch: (center: NSPoint, diameter: CGFloat)?
 
     init(settings: Settings) {
         self.settings = settings
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -87,21 +97,21 @@ final class ClockView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard let window = window as? ClockWindow else { return }
         guard isOnRim(event) else { window.performDrag(with: event); return }
+        let center = window.midpoint, diameter = window.frame.width
+        func distance() -> CGFloat { hypot(NSEvent.mouseLocation.x - center.x, NSEvent.mouseLocation.y - center.y) }
+        let start = distance()
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), next.type != .leftMouseUp {
-            let mouse = NSEvent.mouseLocation
-            window.setDiameter(2 * hypot(mouse.x - window.frame.midX, mouse.y - window.frame.midY))
+            window.setDiameter(diameter + 2 * (distance() - start), around: center)
         }
     }
 
     override func magnify(with event: NSEvent) {
-        (window as? ClockWindow)?.setDiameter(frame.width * (1 + event.magnification))
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                       owner: self))
+        guard let window = window as? ClockWindow else { return }
+        var current = pinch ?? (window.midpoint, window.frame.width)
+        let sizes = ClockWindow.sizes
+        current.diameter = min(max(current.diameter * (1 + event.magnification), sizes.lowerBound), sizes.upperBound)
+        window.setDiameter(current.diameter, around: current.center)
+        pinch = event.phase.isDisjoint(with: [.ended, .cancelled]) ? current : nil
     }
 
     override func mouseMoved(with event: NSEvent) {

@@ -8,6 +8,8 @@ struct Place: Equatable {
     /// O means west (Ouest, Oeste, Ovest), except in German (Ost).
     init?(_ text: String, germanEast: Bool = false) {
         let pattern = #/([-+−]?\d+(?:[.,]\d+)?)\s*°?\s*([NSEWO])?/#.ignoresCase()
+        // "48,1.68": with decimal points around, a lone comma is the separator.
+        let text = text.contains(".") ? text.replacingOccurrences(of: ",", with: " ") : text
         let values = text.matches(of: pattern).compactMap { m -> Double? in
             let digits = m.1.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")
             guard let v = Double(digits) else { return nil }
