@@ -117,3 +117,11 @@
 "pomodoro.focusOver" = "Travail terminé";
 "pomodoro.breakOver" = "Pause terminée";
 "pomodoro.clickThroughHelp" = "L'horloge laisse passer les clics : utiliser ces boutons.";
+"hand.neon" = "Néon";
+"hand.beam" = "Faisceau";
+"hand.comet" = "Comète";
+"hand.segments" = "Segments";
+"hand.chevrons" = "Chevrons";
+"hand.reticle" = "Viseur";
+"hand.circuit" = "Circuit";
+"hand.blade" = "Lame";

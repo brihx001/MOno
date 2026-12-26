@@ -117,3 +117,11 @@
 "pomodoro.focusOver" = "Focus session over";
 "pomodoro.breakOver" = "Break over";
 "pomodoro.clickThroughHelp" = "The clock lets clicks through: use these buttons.";
+"hand.neon" = "Neon";
+"hand.beam" = "Beam";
+"hand.comet" = "Comet";
+"hand.segments" = "Segments";
+"hand.chevrons" = "Chevrons";
+"hand.reticle" = "Reticle";
+"hand.circuit" = "Circuit";
+"hand.blade" = "Blade";

@@ -12,6 +12,7 @@ func dayFraction(of date: Date, in timeZone: TimeZone = .autoupdatingCurrent) ->
 enum HandShape: String, CaseIterable {
     case needle, baton, lozenge, arrow, ring, dot
     case sword, leaf, drop, skeleton, triangle, sector
+    case neon, beam, comet, segments, chevrons, reticle, circuit, blade
 }
 
 enum DialLayout: String, CaseIterable {
@@ -167,7 +168,7 @@ enum Dial {
         ctx.scaleBy(x: radius, y: radius)
         ctx.setFillColor(style.hand.cgColor)
         ctx.setStrokeColor(style.hand.cgColor)
-        drawHand(style.handShape, in: ctx)
+        drawHand(style.handShape, color: style.hand, in: ctx)
         ctx.restoreGState()
     }
 
@@ -192,7 +193,7 @@ enum Dial {
 
     /// Hand pointing up, in a coordinate system where the dial radius is 1.
     /// They all stop at `reach`, just short of the ticks.
-    private static func drawHand(_ shape: HandShape, in ctx: CGContext) {
+    private static func drawHand(_ shape: HandShape, color: NSColor, in ctx: CGContext) {
         func polygon(_ points: [(CGFloat, CGFloat)]) {
             ctx.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) })
             ctx.closePath()
@@ -206,6 +207,11 @@ enum Dial {
             ctx.move(to: CGPoint(x: 0, y: from))
             ctx.addLine(to: CGPoint(x: 0, y: to))
             ctx.strokePath()
+        }
+
+        func fade(_ alpha: CGFloat) {
+            ctx.setStrokeColor(color.withAlphaComponent(alpha).cgColor)
+            ctx.setFillColor(color.withAlphaComponent(alpha).cgColor)
         }
 
         switch shape {
@@ -262,6 +268,97 @@ enum Dial {
         case .sector:
             line(0, reach, width: 0.014)
             disc(0, 0.03)
+        case .neon:
+            // A bright tube in a halo made of ever wider, fainter strokes.
+            ctx.setLineCap(.round)
+            fade(0.09)
+            for width in stride(from: 0.13, through: 0.03, by: -0.02) { line(0.12, reach - 0.065, width: width) }
+            fade(1)
+            line(0.12, reach - 0.065, width: 0.022)
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.75))
+            line(0.12, reach - 0.065, width: 0.007)
+        case .beam:
+            // Light cone, brighter towards the tip.
+            let slices = 40
+            for i in 0..<slices {
+                let a = reach * CGFloat(i) / CGFloat(slices), b = reach * CGFloat(i + 1) / CGFloat(slices)
+                let k = CGFloat(i + 1) / CGFloat(slices)
+                fade(0.04 + 0.5 * k * k)
+                polygon([(-0.09 * a / reach, a), (-0.09 * b / reach, b), (0.09 * b / reach, b), (0.09 * a / reach, a)])
+            }
+            fade(1)
+            line(0, reach, width: 0.010)
+        case .comet:
+            // The tail covers the path of the last sixth of a turn.
+            let y = reach - 0.05, steps = 60
+            ctx.setLineCap(.butt)
+            for i in 0..<steps {
+                let k = 1 - CGFloat(i) / CGFloat(steps), step = CGFloat.pi / 3 / CGFloat(steps)
+                let start = .pi / 2 + CGFloat(i) * step
+                fade(0.75 * k * k)
+                ctx.setLineWidth(0.012 + 0.05 * k)
+                let path = CGMutablePath()
+                path.addRelativeArc(center: .zero, radius: y, startAngle: start, delta: step)
+                ctx.addPath(path)
+                ctx.strokePath()
+            }
+            fade(1)
+            disc(y, 0.045)
+        case .segments:
+            // Level meter: six bars, lit up to the tip.
+            let count = 6, first: CGFloat = 0.12, gap: CGFloat = 0.018
+            let height = (reach - first - gap * CGFloat(count - 1)) / CGFloat(count)
+            for i in 0..<count {
+                fade(0.35 + 0.65 * CGFloat(i) / CGFloat(count - 1))
+                ctx.fill(CGRect(x: -0.02, y: first + CGFloat(i) * (height + gap), width: 0.04, height: height))
+            }
+        case .chevrons:
+            ctx.setLineJoin(.miter)
+            ctx.setLineWidth(0.024)
+            for i in 0..<4 {
+                let y = reach - 0.02 - CGFloat(i) * 0.09
+                fade(1 - 0.24 * CGFloat(i))
+                ctx.addLines(between: [CGPoint(x: -0.05, y: y - 0.05), CGPoint(x: 0, y: y), CGPoint(x: 0.05, y: y - 0.05)])
+                ctx.strokePath()
+            }
+        case .reticle:
+            // Sight: four arcs around a dot, and a thin line to the center.
+            let y = reach - 0.075, r: CGFloat = 0.065
+            ctx.setLineWidth(0.014)
+            for i in 0..<4 {
+                let path = CGMutablePath()
+                path.addRelativeArc(center: CGPoint(x: 0, y: y), radius: r, startAngle: CGFloat(i) * .pi / 2 + 0.3, delta: .pi / 2 - 0.6)
+                ctx.addPath(path)
+                ctx.strokePath()
+            }
+            disc(y, 0.018)
+            fade(0.6)
+            line(0.06, y - r - 0.02, width: 0.008)
+            fade(1)
+            ctx.setLineWidth(0.012)
+            ctx.strokeEllipse(in: CGRect(x: -0.035, y: -0.035, width: 0.07, height: 0.07))
+        case .circuit:
+            // Printed track with a bend, ending on a pad.
+            let y = reach - 0.035, r: CGFloat = 0.028
+            ctx.setLineWidth(0.014)
+            ctx.setLineJoin(.round)
+            ctx.addLines(between: [CGPoint(x: 0, y: 0.04), CGPoint(x: 0, y: 0.16), CGPoint(x: 0.04, y: 0.20), CGPoint(x: 0.04, y: 0.36),
+                                   CGPoint(x: 0, y: 0.40), CGPoint(x: 0, y: y - r)])
+            ctx.strokePath()
+            ctx.strokeEllipse(in: CGRect(x: -r, y: y - r, width: r * 2, height: r * 2))
+            fade(0.5)
+            ctx.addLines(between: [CGPoint(x: 0, y: 0.16), CGPoint(x: -0.04, y: 0.20), CGPoint(x: -0.04, y: 0.29)])
+            ctx.strokePath()
+            ctx.fillEllipse(in: CGRect(x: -0.057, y: 0.28, width: 0.034, height: 0.034))
+            fade(1)
+            ctx.fill(CGRect(x: -0.045, y: -0.045, width: 0.09, height: 0.09))
+        case .blade:
+            // Two facets, one in the shade, split from a floating core.
+            fade(0.55)
+            polygon([(0, 0.10), (-0.05, 0.17), (0, reach)])
+            fade(1)
+            polygon([(0, 0.10), (0.05, 0.17), (0, reach)])
+            polygon([(0, 0.05), (0.05, 0), (0, -0.05), (-0.05, 0)])
         }
     }
 }

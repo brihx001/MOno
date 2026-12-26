@@ -117,3 +117,11 @@
 "pomodoro.focusOver" = "Fokuszeit beendet";
 "pomodoro.breakOver" = "Pause beendet";
 "pomodoro.clickThroughHelp" = "Die Uhr lässt Klicks durch: diese Tasten verwenden.";
+"hand.neon" = "Neon";
+"hand.beam" = "Lichtstrahl";
+"hand.comet" = "Komet";
+"hand.segments" = "Segmente";
+"hand.chevrons" = "Winkel";
+"hand.reticle" = "Fadenkreuz";
+"hand.circuit" = "Leiterbahn";
+"hand.blade" = "Klinge";
