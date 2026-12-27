@@ -10,6 +10,8 @@ struct SavedTheme: Codable, Equatable, Identifiable {
     var handShape: String
     var font: String
     var transparency: Double
+    /// Missing without a picture, and in files written before version 0.6.
+    var backdrop: String?
 
     var id: String { name }
 
@@ -34,6 +36,7 @@ struct SavedTheme: Codable, Equatable, Identifiable {
         hand = style.hand.hex
         handShape = style.handShape.rawValue
         self.font = font
+        backdrop = style.backdrop?.rawValue
         self.transparency = transparency
     }
 
@@ -69,13 +72,16 @@ extension Settings {
 
     func apply(_ saved: SavedTheme) {
         guard let background = NSColor(hex: saved.background), let text = NSColor(hex: saved.text) else { return }
-        customBackground = background
-        customText = text
+        let picture = saved.backdrop.flatMap(Backdrop.init)
+        choose(picture == nil ? .custom : .illustrated, backdrop: picture)
+        if picture == nil {
+            customBackground = background
+            customText = text
+        }
         handColor = NSColor(hex: saved.hand)
         handShape = HandShape(rawValue: saved.handShape) ?? .needle
         fontName = saved.font
         transparency = saved.transparency
-        theme = .custom
     }
 }
 

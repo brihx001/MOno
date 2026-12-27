@@ -59,6 +59,8 @@ struct DialStyle {
     var text: NSColor
     var hand: NSColor
     var handShape: HandShape = .needle
+    /// Picture drawn over the background color, with the same opacity.
+    var backdrop: Backdrop?
     var font: (CGFloat) -> NSFont
 }
 
@@ -79,9 +81,22 @@ enum Dial {
             return CGPoint(x: center.x + sin(a) * r * radius, y: center.y + cos(a) * r * radius)
         }
 
-        ctx.setFillColor(style.background.cgColor)
-        ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
-                                   width: radius * 2, height: radius * 2))
+        if style.backdrop == nil {
+            ctx.setFillColor(style.background.cgColor)
+            ctx.fillEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
+                                       width: radius * 2, height: radius * 2))
+        }
+
+        if let backdrop = style.backdrop {
+            let disc = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            let pixels = Int(abs(ctx.convertToDeviceSpace(disc.size).width).rounded())
+            if let image = backdrop.image(pixels: pixels) {
+                ctx.saveGState()
+                ctx.setAlpha(style.background.alphaComponent)
+                ctx.draw(image, in: disc)
+                ctx.restoreGState()
+            }
+        }
 
         // One tick per quarter hour, or per 10 minutes on the 12-hour dial.
         let ticks = layout == .twelve ? 72 : 96, perHour = layout == .twelve ? 6 : 4
@@ -168,7 +183,15 @@ enum Dial {
         ctx.scaleBy(x: radius, y: radius)
         ctx.setFillColor(style.hand.cgColor)
         ctx.setStrokeColor(style.hand.cgColor)
+        if style.backdrop != nil {
+            // Halo that sets the hand apart from the picture. Shadows are measured
+            // in device pixels, whatever the current scale.
+            let blur = ctx.convertToDeviceSpace(CGSize(width: 0.05, height: 0)), size = hypot(blur.width, blur.height)
+            ctx.setShadow(offset: .zero, blur: size, color: style.background.withAlphaComponent(1).cgColor)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
         drawHand(style.handShape, color: style.hand, in: ctx)
+        if style.backdrop != nil { ctx.endTransparencyLayer() }
         ctx.restoreGState()
     }
 

@@ -148,9 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func contextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.items = [
-            submenu(L("theme"), Theme.allCases.map {
+            submenu(L("theme"), Theme.allCases.filter { $0 != .illustrated }.map {
                 item($0.label, #selector(pickTheme), value: $0, on: $0 == settings.theme)
-            } + (settings.savedThemes.isEmpty ? [] : [.separator()]) + settings.savedThemes.map {
+            } + [backdropMenu()] + (settings.savedThemes.isEmpty ? [] : [.separator()]) + settings.savedThemes.map {
                 item($0.name, #selector(pickSavedTheme), value: $0)
             }),
             submenu(L("window"), WindowMode.allCases.map {
@@ -170,6 +170,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item(L("menu.settings"), #selector(openSettings), key: ","),
             NSMenuItem(title: L("menu.quit"), action: #selector(NSApplication.terminate), keyEquivalent: "q"),
         ]
+        return menu
+    }
+
+    private func backdropMenu() -> NSMenuItem {
+        let current = settings.theme == .illustrated ? settings.backdrop : nil
+        let menu = submenu(Theme.illustrated.label, Backdrop.allCases.map {
+            item($0.label, #selector(pickBackdrop), value: $0, on: $0 == current)
+        })
+        menu.state = current == nil ? .off : .on
         return menu
     }
 
@@ -193,7 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return main
     }
 
-    @objc private func pickTheme(_ sender: NSMenuItem) { settings.theme = sender.representedObject as! Theme }
+    @objc private func pickTheme(_ sender: NSMenuItem) { settings.choose(sender.representedObject as! Theme) }
+    @objc private func pickBackdrop(_ sender: NSMenuItem) { settings.choose(.illustrated, backdrop: sender.representedObject as? Backdrop) }
     @objc private func pickSavedTheme(_ sender: NSMenuItem) { settings.apply(sender.representedObject as! SavedTheme) }
     @objc private func pickMode(_ sender: NSMenuItem) { settings.windowMode = sender.representedObject as! WindowMode }
     @objc private func showPomodoro() { settings.showPomodoro.toggle() }

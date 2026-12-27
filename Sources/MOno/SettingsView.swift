@@ -29,7 +29,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $tab) {
-                Form { appearance; themes }.formStyle(.grouped).tabItem { Text(L("settings.appearance")) }.tag(0)
+                Form { appearance; backdrops; themes }.formStyle(.grouped).tabItem { Text(L("settings.appearance")) }.tag(0)
                 Form { dial; sky }.formStyle(.grouped).tabItem { Text(L("settings.dial")) }.tag(1)
                 Form { pomodoroTab }.formStyle(.grouped).tabItem { Text(L("pomodoro")) }.tag(2)
                 Form { general }.formStyle(.grouped).tabItem { Text(L("settings.general")) }.tag(3)
@@ -54,7 +54,7 @@ struct SettingsView: View {
                 Divider()
                 ForEach(families, id: \.self) { Text($0).tag($0) }
             }
-            Picker(L("theme"), selection: $settings.theme) {
+            Picker(L("theme"), selection: Binding(get: { settings.theme }, set: { settings.choose($0) })) {
                 ForEach(Theme.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             if settings.theme == .custom {
@@ -72,6 +72,36 @@ struct SettingsView: View {
                 }
                 .frame(width: 180)
             }
+        }
+    }
+
+    private var backdrops: some View {
+        Section(L("backdrop.title")) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 10) {
+                ForEach(Backdrop.allCases) { backdrop in
+                    let selected = settings.theme == .illustrated && settings.backdrop == backdrop
+                    Button { settings.choose(.illustrated, backdrop: backdrop) } label: {
+                        VStack(spacing: 3) {
+                            picture(backdrop, size: 54)
+                                .padding(3)
+                                .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: selected ? 2.5 : 0))
+                            Text(backdrop.label).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(backdrop.label)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder private func picture(_ backdrop: Backdrop, size: CGFloat) -> some View {
+        if let image = backdrop.thumbnail {
+            Image(decorative: image, scale: 1).resizable().interpolation(.high).frame(width: size, height: size)
         }
     }
 
@@ -111,7 +141,11 @@ struct SettingsView: View {
 
     private func swatch(_ theme: SavedTheme) -> some View {
         ZStack {
-            Circle().fill(swiftUIColor(theme.background))
+            if let backdrop = theme.backdrop.flatMap(Backdrop.init) {
+                picture(backdrop, size: 22)
+            } else {
+                Circle().fill(swiftUIColor(theme.background))
+            }
             Circle().strokeBorder(swiftUIColor(theme.text), lineWidth: 2)
             Circle().fill(swiftUIColor(theme.hand)).frame(width: 8, height: 8)
         }

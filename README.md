@@ -21,6 +21,17 @@ classic 12-hour dial (10-minute ticks) are also available.
   of the time zone, or coordinates you enter ("48.11, -1.68"). Computed locally.
 - Moon: current phase, below the 0.
 
+## Illustrated themes
+
+Twenty pictures drawn by the app itself, each with its own colors, font and hand.
+Pick one in the Appearance tab of the settings, or from the right-click menu
+(Theme > Illustrated).
+
+![The twenty illustrated themes, from steampunk and sci-fi to zen and blueprint](docs/backdrops.png)
+
+Font, hand and transparency can still be changed afterwards. Going back to a plain
+theme brings back the ones you had before.
+
 ## Hands
 
 Twenty styles, in the color of the theme or one of your choice.

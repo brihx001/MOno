@@ -1,13 +1,14 @@
 import AppKit
 
 enum Theme: String, CaseIterable {
-    case auto, light, dark, custom
+    case auto, light, dark, custom, illustrated
     var label: String {
         switch self {
         case .auto: L("theme.auto")
         case .light: L("theme.light")
         case .dark: L("theme.dark")
         case .custom: L("theme.custom")
+        case .illustrated: L("theme.illustrated")
         }
     }
 }
@@ -27,6 +28,8 @@ final class Settings: ObservableObject {
     private let defaults = UserDefaults.standard
 
     @Published var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "theme") } }
+    /// Picture of the illustrated theme.
+    @Published private(set) var backdrop: Backdrop { didSet { defaults.set(backdrop.rawValue, forKey: "backdrop") } }
     @Published var windowMode: WindowMode { didSet { defaults.set(windowMode.rawValue, forKey: "windowMode") } }
     @Published var fontName: String { didSet { defaults.set(fontName, forKey: "fontName") } }
     @Published var customBackground: NSColor { didSet { defaults.set(customBackground.hex, forKey: "customBackground") } }
@@ -71,6 +74,7 @@ final class Settings: ObservableObject {
         }
         language = Localization.selected
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .auto
+        backdrop = Backdrop(rawValue: defaults.string(forKey: "backdrop") ?? "") ?? .space
         windowMode = WindowMode(rawValue: defaults.string(forKey: "windowMode") ?? "") ?? .floating
         fontName = defaults.string(forKey: "fontName") ?? Settings.systemFonts[0].id
         customBackground = NSColor(hex: defaults.string(forKey: "customBackground")) ?? NSColor(hex: "1F3A4D")!
@@ -95,6 +99,28 @@ final class Settings: ObservableObject {
         pomodoroSound = defaults.string(forKey: "pomodoroSound") ?? "Glass"
         pomodoroNotify = defaults.bool(forKey: "pomodoroNotify")
         showInDock = defaults.object(forKey: "showInDock") as? Bool ?? true
+    }
+
+    /// Changes theme. An illustrated one brings its own font, hand and opacity:
+    /// those in use before are set aside, and come back with a plain theme.
+    func choose(_ new: Theme, backdrop picture: Backdrop? = nil) {
+        if new == .illustrated {
+            if theme != .illustrated {
+                defaults.set(["font": fontName, "hand": handShape.rawValue, "color": handColor?.hex ?? "",
+                              "transparency": String(transparency)], forKey: "plainLook")
+            }
+            backdrop = picture ?? backdrop
+            fontName = backdrop.look.font
+            handShape = backdrop.look.shape
+            handColor = nil
+            transparency = 0
+        } else if theme == .illustrated, let plain = defaults.dictionary(forKey: "plainLook") as? [String: String] {
+            fontName = plain["font"] ?? fontName
+            handShape = plain["hand"].flatMap(HandShape.init) ?? handShape
+            handColor = NSColor(hex: plain["color"])
+            transparency = min(max(plain["transparency"].flatMap(Double.init) ?? 0, 0), 1)
+        }
+        theme = new
     }
 
     /// System font variants, missing from the list of families.
@@ -161,12 +187,13 @@ final class Settings: ObservableObject {
         case .light: light
         case .dark: dark
         case .custom: (customBackground, customText, customText)
+        case .illustrated: (NSColor(hex: backdrop.look.base)!, NSColor(hex: backdrop.look.text)!, NSColor(hex: backdrop.look.hand)!)
         }
         // Never quite zero: macOS lets clicks through invisible pixels, and
         // the clock could no longer be grabbed.
         let background = colors.0.withAlphaComponent(max(1 - transparency, clickThrough ? 0 : 0.05))
         return DialStyle(background: background, text: colors.1, hand: handColor ?? colors.2,
-                         handShape: handShape, font: font(size:))
+                         handShape: handShape, backdrop: theme == .illustrated ? backdrop : nil, font: font(size:))
     }
 }
 
